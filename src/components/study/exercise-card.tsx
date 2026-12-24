@@ -208,7 +208,7 @@ export function ExerciseCard({
     );
   }
 
-  const Input = mod.Input as unknown as React.ComponentType<{ exercise: CatalogExercise; draft: unknown; setDraft: (d: unknown) => void; disabled: boolean; onEnter: () => void }>;
+  const Input = mod.Input as unknown as React.ComponentType<{ exercise: CatalogExercise; draft: unknown; setDraft: (d: unknown) => void; disabled: boolean; revealed: boolean; onEnter: () => void }>;
   const answering = phase.kind === "answering";
 
   return (
@@ -237,7 +237,7 @@ export function ExerciseCard({
       {exercise.visual ? <ExerciseVisual props={exercise.visual} /> : null}
 
       <div className="mt-5">
-        <Input exercise={exercise} draft={draft} setDraft={setDraft} disabled={!answering} onEnter={() => void submit()} />
+        <Input exercise={exercise} draft={draft} setDraft={setDraft} disabled={!answering} revealed={phase.kind === "feedback"} onEnter={() => void submit()} />
       </div>
 
       {allowHints && hints > 0 ? (
@@ -313,7 +313,6 @@ export function ExerciseCard({
               ) : (
                 <RichText text={CODE_LIKE_EXPECTED.has(exercise.tipo) ? `\`${phase.expected}\`` : phase.expected} inline />
               )}
-              {exercise.tipo === "tabla_verdad" ? <span className="text-muted-foreground"> (de arriba abajo)</span> : null}
             </div>
           ) : null}
           {!phase.correct && phase.confidence === 3 ? (

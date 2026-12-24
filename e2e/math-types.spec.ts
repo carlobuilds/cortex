@@ -76,7 +76,11 @@ test("tipos nuevos de ejercicio: se juegan con el teclado", async ({ page }) => 
   for (const key of ["1", "0", "0", "1"]) await page.keyboard.press(key);
   await page.keyboard.press("Enter");
   await expect(card(page).getByText("No es correcto.")).toBeVisible();
-  await expect(card(page).getByText("(de arriba abajo)")).toBeVisible();
+  // La respuesta esperada va fila por fila, y cada fila dice si estaba bien o cuál era el valor.
+  await expect(card(page).getByText("(p, q): VV → F · VF → F · FV → F · FF → V")).toBeVisible();
+  const finalCells = card(page).locator("tbody td[data-final]");
+  await expect(finalCells.nth(0)).toContainText("Mal, era F");
+  for (const i of [1, 2, 3]) await expect(finalCells.nth(i)).toContainText("Bien");
 
   expect(errors).toEqual([]);
 });
