@@ -92,7 +92,7 @@ Fechas en milisegundos desde epoch; días como `AAAA-MM-DD` en hora local. Cada 
 
 **ADR-004 · Python en Pyodide.** Corre en el navegador, aislado, sin servidor. Carga de ~10 MB la primera vez; se cachea. NumPy disponible para Álgebra lineal y ML.
 
-**ADR-005 · C con `gcc` local.** Pyodide no compila C. Para una app local de un solo usuario, una ruta API que compila y ejecuta con timeout es la opción más fiel (misma experiencia que su clase). Salvaguardas obligatorias: solo con `CORTEX_LOCAL=1` y host `localhost`; directorio temporal único; `timeout` duro (p. ej. 5 s) y límite de salida; sin red si el sistema lo permite (p. ej. `unshare -n` en Linux); se borra el directorio al terminar; nunca expuesta en un despliegue público. Alternativa para despliegue web: C compilado a WASM; se evalúa solo si algún día se publica.
+**ADR-005 · C con `gcc` local.** Pyodide no compila C. Para una app local de un solo usuario, una ruta API que compila y ejecuta con timeout es la opción más fiel (misma experiencia que su clase). Salvaguardas obligatorias: solo con `CORTEX_LOCAL=1` y host `localhost`; directorio temporal único; `timeout` duro (p. ej. 5 s) y límite de salida; sin red y sin escribir fuera de su carpeta, o no se ejecuta (`sandbox-exec` en macOS, `bwrap` en Linux; ADR-019); se borra el directorio al terminar; nunca expuesta en un despliegue público. Alternativa para despliegue web: C compilado a WASM; se evalúa solo si algún día se publica.
 
 **ADR-006 · FSRS en vez de SM-2.** Mejor retención con menos repasos y buena librería TS. Parámetros por defecto, retención objetivo 0.90 (configurable).
 

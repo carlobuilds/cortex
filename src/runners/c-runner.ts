@@ -10,8 +10,8 @@ import type { CRunResponse, ProcResult } from "@/engine/code/types";
  * Runner de C local (ADR-005). Compila con `gcc -Wall -O0 ... -lm` (lo mismo que
  * verify_content.py) en una carpeta temporal única y ejecuta el programa por cada entrada:
  *  - límite de tiempo por ejecución y de bytes de salida (se mata todo el grupo de procesos);
- *  - sin red y sin escribir fuera de su carpeta: `sandbox-exec` en macOS o `unshare -rn` en Linux
- *    cuando el sistema lo permite;
+ *  - sin red y sin escribir fuera de su carpeta: `sandbox-exec` en macOS o `bwrap` (bubblewrap) en
+ *    Linux; si el sistema no ofrece ninguno, se niega a compilar y a ejecutar (ADR-019);
  *  - `ulimit` de CPU y de tamaño de archivo; entorno mínimo; la carpeta se borra al terminar.
  * Nunca usa un shell con texto del usuario: el código se escribe a un archivo y los argumentos
  * van en arreglos.
@@ -28,17 +28,46 @@ export const C_LIMITS = {
 
 export type { CRunResponse, ProcResult } from "@/engine/code/types";
 
-export type Sandbox = "sandbox-exec" | "unshare" | "ninguno";
+export type Sandbox = "sandbox-exec" | "bwrap" | "ninguno";
+
+export const NO_SANDBOX_MESSAGE =
+  "El runner de C está apagado: este sistema no puede aislar los programas. En Linux instala bubblewrap (`sudo apt install bubblewrap`) y revisa que tu usuario pueda usarlo: `bwrap --unshare-all --ro-bind / / true` debe terminar sin error.";
+
+/** Entorno de los programas. También decide dónde se busca `bwrap`: solo en rutas del sistema. */
+const RUN_ENV = { PATH: "/usr/bin:/bin", LANG: "C" };
+
+/**
+ * Aislamiento en Linux. El programa ve una raíz nueva y de solo lectura con las bibliotecas del
+ * sistema y su carpeta, que es lo único escribible. No ve `/home`, `/etc` ni `/run` (ahí viven sockets
+ * como el de Docker, que un montaje de solo lectura no protege), ni la red, ni otros procesos.
+ */
+function bwrapArgs(dir?: string): string[] {
+  return [
+    // Sin privilegios aunque la app corra como root: si no, podría volver a montar con escritura.
+    ...["--unshare-all", "--unshare-user", "--cap-drop", "ALL", "--die-with-parent"],
+    ...["--ro-bind", "/usr", "/usr"],
+    ...["/bin", "/lib", "/lib64"].flatMap((d) => ["--ro-bind-try", d, d]),
+    ...["--dev", "/dev"],
+    ...(dir ? ["--bind", dir, dir, "--chdir", dir] : []),
+    // La raíz y /dev son tmpfs propios: se cierran al final, cuando ya existen los puntos de montaje.
+    ...["--remount-ro", "/dev", "--remount-ro", "/", "--"],
+  ];
+}
 
 let detected: Sandbox | null = null;
 
-/** Qué aislamiento de red ofrece este sistema (se detecta una vez). */
+/** Qué aislamiento ofrece este sistema. En Linux lo prueba de verdad: tener `bwrap` no basta si el kernel lo bloquea. */
 export function detectSandbox(): Sandbox {
   if (detected) return detected;
   if (process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec")) detected = "sandbox-exec";
-  else if (process.platform === "linux" && spawnSync("unshare", ["-rn", "true"], { timeout: 3000 }).status === 0) detected = "unshare";
-  else detected = "ninguno";
-  return detected;
+  else if (process.platform === "linux" && probeBwrap()) detected = "bwrap";
+  // «ninguno» no se guarda: así basta con instalar bubblewrap, sin reiniciar la app.
+  return detected ?? "ninguno";
+}
+
+function probeBwrap(): boolean {
+  const env = RUN_ENV as unknown as NodeJS.ProcessEnv;
+  return spawnSync("bwrap", [...bwrapArgs(), "/bin/sh", "-c", "exit 0"], { env, timeout: 3000 }).status === 0;
 }
 
 /** Límite de CPU (s) y de archivos (bloques de 512 B ≈ 10 MB); el ejecutable llega como $0, sin interpolar. */
@@ -58,10 +87,10 @@ function sandboxCommand(exe: string, dir: string): [string, string[]] {
       ].join("");
       return ["/usr/bin/sandbox-exec", ["-p", profile, sh[0], ...sh[1]]];
     }
-    case "unshare":
-      return ["unshare", ["-rn", sh[0], ...sh[1]]];
-    default:
-      return sh;
+    case "bwrap":
+      return ["bwrap", [...bwrapArgs(dir), sh[0], ...sh[1]]];
+    case "ninguno":
+      throw new Error(NO_SANDBOX_MESSAGE);
   }
 }
 
@@ -138,6 +167,7 @@ async function doCompileAndRun(code: string, inputs: readonly string[]): Promise
   try {
     const src = join(dir, "main.c");
     const exe = join(dir, "main");
+    const [cmd, args] = sandboxCommand(exe, dir); // antes de compilar: sin aislamiento no se hace nada
     await writeFile(src, code, "utf8");
     const compile = await runLimited("gcc", ["-Wall", "-O0", "-o", exe, src, "-lm"], {
       cwd: dir,
@@ -149,7 +179,6 @@ async function doCompileAndRun(code: string, inputs: readonly string[]): Promise
       const why = compile.timedOut ? "la compilación tardó demasiado" : compile.stderr || compile.stdout || "no compila";
       return { compile: { ok: false, output: clean(why) }, runs: [] };
     }
-    const [cmd, args] = sandboxCommand(exe, dir);
     const runs: ProcResult[] = [];
     for (const input of inputs) {
       const r = await runLimited(cmd, args, {
@@ -157,7 +186,7 @@ async function doCompileAndRun(code: string, inputs: readonly string[]): Promise
         input,
         timeoutMs: C_LIMITS.runMs,
         maxBytes: C_LIMITS.outputBytes,
-        env: { PATH: "/usr/bin:/bin", LANG: "C" },
+        env: RUN_ENV,
       });
       runs.push({ ...r, stderr: clean(r.stderr) });
     }
