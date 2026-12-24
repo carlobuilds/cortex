@@ -4,6 +4,11 @@ Se movió desde `ESTADO.md` el 2026-11-16 (ADR-027), sin cambiar su texto. Lo m�
 
 **Regla desde el 2026-11-16:** una entrada por paso, de **máximo unas 8 líneas**: qué se hizo, evidencia (comandos y conteos) y hallazgos. El detalle largo va al mensaje del commit. Las entradas anteriores se quedan como están.
 
+- 2026-12-24 · **Tablas de verdad: respuesta y marcas fila por fila; PR #1 listo para `main`.**
+  - *Qué:* la respuesta esperada dice qué va en cada fila (`(p, q): VV → F · VF → F…`, `describeColumn` en `convention.ts`) y, al ver el resultado, cada fila lleva ✓, o ✗ con el valor correcto. Son los dos únicos detalles que se tomaron de `claude/friendly-euler-eufl3i`, una copia paralela del paso 5.
+  - *Evidencia (Linux):* lint y typecheck limpios; 1518 unitarias pasan y 1 falla; `test:content` 313/313; `build:pwa` con 5049 archivos; e2e 36/36, con las 8 del iPad en Chromium porque ahí no hay WebKit. Tabla vista a 1100 y 375 px, sin desborde.
+  - *Falla conocida:* `c-runner.test.ts`, «sin red y sin escribir fuera de su carpeta»: en Linux el runner de C sí deja escribir fuera. Se atiende aparte.
+  - *No corrió:* `test:e2e:pwa` (necesita el contenedor de Caddy).
 - 2026-11-16 · **Resumen de estudio a Cuartel (ADR-030)** (`dev-sync` → `dev-interfaz` → `dev-infra`; guardián antes y después: apoyo, sin bloqueo).
   - *Qué:* proxy local `POST /api/cuartel` (`route.local.ts`) que reenvía 7 cifras por día de los últimos 7 días a Cuartel con un token propio `cortex-mac` (solo `ingest`, `~/.cuartel/cortex-token`, sin plan B); interruptor por perfil en Ajustes (apagado por defecto) y avisos al cerrar sesión, jefe, simulacro y la sesión del día; marcadores de Cuartel en `check-out`.
   - *Evidencia (sobre B7):* `pnpm lint` y `typecheck` limpios; 1518 unitarias en 60 archivos (incluye 81 de `src/sync/` y las de `check-out`); `build:pwa` con 5049 archivos, sin `api/` ni marcadores; e2e 36/36 (las 2 de `cuartel.spec.ts`: en 3100 la ruta da 403 y el log solo dice `cuartel: petición rechazada (HTTP 403, prohibido)`). `test:content` con el Python del checkout principal: 311/313. Las 2 fallas son del worktree: la cerca «en la carpeta de arriba» y `find-python` sin `.venv`. `test:e2e:pwa` no corrió: OrbStack no arrancó y falta el contenedor en `:3300`.
