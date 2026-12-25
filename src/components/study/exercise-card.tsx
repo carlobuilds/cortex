@@ -11,6 +11,7 @@ import type { XpBreakdown, Confidence } from "@/engine/xp";
 import { cn } from "@/lib/utils";
 import { ConfidencePicker } from "./confidence-picker";
 import { TYPE_MODULES, type SelfDraft } from "./exercise-types";
+import { ExerciseVisual } from "./math-types";
 import { ReportButton } from "./report-button";
 import { RichText } from "./rich-text";
 import { CONFIG } from "@/engine/config";
@@ -55,9 +56,14 @@ const TYPE_LABELS: Record<string, string> = {
   depurar: "Debug Dojo",
   parsons: "Parsons",
   rastreo_memoria: "Rastreo de memoria",
+  tabla_verdad: "Tabla de verdad",
+  conjunto: "Conjunto",
+  seleccion_multiple: "Selección múltiple",
 };
 
 const CODE_TYPES = new Set(["codigo", "depurar", "parsons", "rastreo_memoria"]);
+/** Tipos cuya respuesta esperada se muestra en monoespaciada (tal como se escribe). */
+const CODE_LIKE_EXPECTED = new Set(["simbolico", "numerico", "conjunto", "tabla_verdad"]);
 
 
 export function ExerciseCard({
@@ -70,6 +76,7 @@ export function ExerciseCard({
   nextLabel = "Siguiente",
   seed = 1,
   onSkip,
+  reveal = true,
 }: {
   exercise: CatalogExercise;
   /** Guarda el resultado; lo que regresa se muestra en la retroalimentación. */
@@ -82,6 +89,11 @@ export function ExerciseCard({
   seed?: number;
   /** Si existe, se ofrece "Saltar" (p. ej. cuando el runner de C no está disponible). No cuenta como intento. */
   onSkip?: () => void;
+  /**
+   * `false` = examen: tras responder no se dice si fue correcto ni se muestra la explicación; se
+   * llama a `onAnswered` y de inmediato a `onNext`.
+   */
+  reveal?: boolean;
 }) {
   const mod = TYPE_MODULES[exercise.tipo];
   const [draft, setDraft] = useState<unknown>(() => mod?.initial(exercise, seed));
@@ -109,6 +121,10 @@ export function ExerciseCard({
       } catch (e) {
         error = e instanceof Error ? e.message : "No se pudo guardar tu respuesta.";
       }
+      if (!reveal && error === null) {
+        onNext();
+        return;
+      }
       setPhase({
         kind: "feedback",
         correct,
@@ -119,7 +135,7 @@ export function ExerciseCard({
       });
       void answer;
     },
-    [exercise, draft, hints, mod, onAnswered],
+    [exercise, draft, hints, mod, onAnswered, onNext, reveal],
   );
 
   const submit = useCallback(async () => {
@@ -192,7 +208,7 @@ export function ExerciseCard({
     );
   }
 
-  const Input = mod.Input as unknown as React.ComponentType<{ exercise: CatalogExercise; draft: unknown; setDraft: (d: unknown) => void; disabled: boolean; onEnter: () => void }>;
+  const Input = mod.Input as unknown as React.ComponentType<{ exercise: CatalogExercise; draft: unknown; setDraft: (d: unknown) => void; disabled: boolean; revealed: boolean; onEnter: () => void }>;
   const answering = phase.kind === "answering";
 
   return (
@@ -218,9 +234,10 @@ export function ExerciseCard({
       </header>
 
       <RichText text={exercise.enunciado} className="text-lg" />
+      {exercise.visual ? <ExerciseVisual props={exercise.visual} /> : null}
 
       <div className="mt-5">
-        <Input exercise={exercise} draft={draft} setDraft={setDraft} disabled={!answering} onEnter={() => void submit()} />
+        <Input exercise={exercise} draft={draft} setDraft={setDraft} disabled={!answering} revealed={phase.kind === "feedback"} onEnter={() => void submit()} />
       </div>
 
       {allowHints && hints > 0 ? (
@@ -235,9 +252,10 @@ export function ExerciseCard({
       ) : null}
 
       {answering ? (
-        <div className="mt-5 flex flex-wrap items-center gap-3">
+        // En táctil la barra queda pegada abajo, por encima del teclado en pantalla (`--kb`, ver keyboard-inset.ts).
+        <div className="mt-5 flex flex-wrap items-center gap-3 touch:sticky touch:bottom-[var(--kb,0px)] touch:z-10 touch:border-t touch:bg-surface touch:py-3">
           <Button onClick={() => void submit()} disabled={busy}>
-            {busy ? "Ejecutando pruebas…" : "Comprobar"} <Kbd className="border-current/40 text-current">{CODE_TYPES.has(exercise.tipo) ? "Ctrl ⏎" : "⏎"}</Kbd>
+            {busy ? "Ejecutando pruebas…" : reveal ? "Comprobar" : "Responder"} <Kbd className="border-current/40 text-current">{CODE_TYPES.has(exercise.tipo) ? "Ctrl ⏎" : "⏎"}</Kbd>
           </Button>
           {allowHints && hints < pistas.length ? (
             <>
@@ -293,7 +311,7 @@ export function ExerciseCard({
               {exercise.tipo === "predecir_salida" || CODE_TYPES.has(exercise.tipo) ? (
                 <pre className="code-view mt-1">{phase.expected}</pre>
               ) : (
-                <RichText text={exercise.tipo === "simbolico" || exercise.tipo === "numerico" ? `\`${phase.expected}\`` : phase.expected} inline />
+                <RichText text={CODE_LIKE_EXPECTED.has(exercise.tipo) ? `\`${phase.expected}\`` : phase.expected} inline />
               )}
             </div>
           ) : null}
@@ -314,7 +332,7 @@ export function ExerciseCard({
           </div>
           {exercise.tipo === "codigo" || exercise.tipo === "depurar" ? (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-brand">Ver una solución</summary>
+              <summary className="cursor-pointer text-brand touch:inline-flex touch:min-h-11 touch:items-center">Ver una solución</summary>
               <pre className="code-view mt-2">{exercise.solucion.replace(/\n$/, "")}</pre>
             </details>
           ) : null}
@@ -355,8 +373,8 @@ function SelfGrade({
         <ul className="grid gap-2">
           {exercise.rubrica.map((r, i) => (
             <li key={i}>
-              <label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-1.5 size-4 accent-[var(--brand)]" checked={met[i] ?? false} onChange={(e) => setMet(met.map((m, j) => (j === i ? e.target.checked : m)))} />
+              <label className="flex items-start gap-2 touch:min-h-11 touch:items-center">
+                <input type="checkbox" className="mt-1.5 size-4 touch:mt-0 touch:size-6 accent-[var(--brand)]" checked={met[i] ?? false} onChange={(e) => setMet(met.map((m, j) => (j === i ? e.target.checked : m)))} />
                 <RichText text={r} inline />
               </label>
             </li>
