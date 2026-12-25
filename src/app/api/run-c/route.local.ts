@@ -1,4 +1,4 @@
-import { checkRequest, compileAndRun, detectSandbox, parseRunBody } from "@/runners/c-runner";
+import { checkRequest, compileAndRun, detectSandbox, NO_SANDBOX_MESSAGE, parseRunBody } from "@/runners/c-runner";
 
 /**
  * Runner de C local (ADR-005). Solo responde con `CORTEX_LOCAL=1`, desde localhost y desde la
@@ -15,7 +15,9 @@ const json = (body: unknown, status = 200) =>
 export function GET(req: Request) {
   const access = checkRequest(req.headers, "GET");
   if (!access.ok) return json({ enabled: false, message: access.message }, 200);
-  return json({ enabled: true, sandbox: detectSandbox() });
+  const sandbox = detectSandbox();
+  if (sandbox === "ninguno") return json({ enabled: false, message: NO_SANDBOX_MESSAGE });
+  return json({ enabled: true, sandbox });
 }
 
 export async function POST(req: Request) {

@@ -28,7 +28,7 @@ Estado: **Fases 1 y 2** implementadas (ver `ESTADO.md`). Botón "Empezar sesión
 
 ## Arranque rápido
 
-1. Instala: Node 22.12+ (recomendado Node 24 LTS), pnpm 10.28 (`npm i -g pnpm@10.28.0`), Python 3.11+, git y `gcc` (en macOS: `xcode-select --install`). `gcc` compila los ejercicios en C dentro de la app (runner local, solo con `pnpm dev`/`pnpm start` en tu máquina) y en `verify_content.py`; sin él, esos ejercicios se pueden saltar. En Windows conviene WSL2, con el repo dentro del sistema de archivos de Linux (no en `/mnt/c`).
+1. Instala: Node 22.12+ (recomendado Node 24 LTS), pnpm 10.28 (`npm i -g pnpm@10.28.0`), Python 3.11+, git y `gcc` (en macOS: `xcode-select --install`). `gcc` compila los ejercicios en C dentro de la app (runner local, solo con `pnpm dev`/`pnpm start` en tu máquina) y en `verify_content.py`; sin él, esos ejercicios se pueden saltar. En Linux y WSL2 instala también `bubblewrap` (`sudo apt install bubblewrap`): aísla los programas de C, y sin él la app no los ejecuta (ADR-019). En Windows conviene WSL2, con el repo dentro del sistema de archivos de Linux (no en `/mnt/c`).
 2. Dependencias de Python en un entorno virtual (en macOS con Homebrew y en Linux recientes, `pip install` global falla con `externally-managed-environment`):
    ```bash
    python3 -m venv .venv

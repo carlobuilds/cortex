@@ -1,7 +1,9 @@
-import { readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
-import { C_LIMITS, checkRequest, compileAndRun, detectSandbox, gccAvailable, parseRunBody, runnerEnabled } from "./c-runner";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { C_LIMITS, checkRequest, compileAndRun, gccAvailable, parseRunBody, runnerEnabled } from "./c-runner";
 
 const HAS_GCC = gccAvailable();
 const leftovers = () => readdirSync(tmpdir()).filter((f) => f.startsWith("cortex-c-"));
@@ -36,31 +38,150 @@ describe.skipIf(!HAS_GCC)("runner de C (gcc local)", () => {
     expect(r.runs[0]?.truncated).toBe(true);
     expect((r.runs[0]?.stdout.length ?? 0)).toBeLessThanOrEqual(C_LIMITS.outputBytes);
   }, 20_000);
+});
 
-  it.skipIf(detectSandbox() === "ninguno")("sin red y sin escribir fuera de su carpeta; dentro sí", async () => {
-    const code = `#include <stdio.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+// Se revisa el efecto real desde fuera (archivos y conexiones), no solo lo que dice el programa.
+describe.skipIf(!HAS_GCC)("aislamiento del runner de C (ADR-019)", () => {
+  let outside = ""; // carpeta ajena al programa, donde el usuario de la app sí puede escribir
+  let connections = 0;
+  const servers: Server[] = [];
+  const listen = (where: string | { port: number; host: string }) =>
+    new Promise<Server>((resolve, reject) => {
+      const s = createServer((c) => {
+        connections++;
+        c.destroy();
+      });
+      servers.push(s);
+      s.on("error", reject);
+      s.listen(where, () => resolve(s));
+    });
+  const run = async (code: string) => {
+    const r = await compileAndRun(code, [""]);
+    expect(r.compile).toMatchObject({ ok: true });
+    return r.runs[0]?.stdout;
+  };
+
+  beforeAll(() => {
+    outside = mkdtempSync(join(tmpdir(), "cortex-fuera-"));
+  });
+  afterEach(() => {
+    connections = 0;
+    for (const s of servers.splice(0)) s.close();
+  });
+  afterAll(() => rmSync(outside, { recursive: true, force: true }));
+
+  it("escribe y lee dentro de su carpeta", async () => {
+    const out = await run(`#include <stdio.h>
 int main(void) {
-  int s = socket(AF_INET, SOCK_STREAM, 0);
-  struct sockaddr_in a = {0}; a.sin_family = AF_INET; a.sin_port = htons(80);
-  inet_pton(AF_INET, "1.1.1.1", &a.sin_addr);
-  printf("red=%d\\n", s < 0 ? -1 : connect(s, (struct sockaddr *)&a, sizeof a));
-  FILE *f = fopen("/tmp/cortex-escape-test.txt", "w");
-  printf("fuera=%s\\n", f ? "si" : "no");
-  FILE *g = fopen("local.txt", "w");
-  if (g) { fputs("ok", g); fclose(g); }
-  g = fopen("local.txt", "r");
   char b[4] = {0};
-  if (g) { fgets(b, 4, g); fclose(g); }
+  FILE *f = fopen("local.txt", "w");
+  if (f) { fputs("ok", f); fclose(f); }
+  f = fopen("local.txt", "r");
+  if (f) { fgets(b, 4, f); fclose(f); }
   printf("dentro=%s\\n", b);
   return 0;
 }
-`;
-    const r = await compileAndRun(code, [""]);
-    expect(r.compile.ok).toBe(true);
-    expect(r.runs[0]?.stdout).toBe("red=-1\nfuera=no\ndentro=ok\n");
+`);
+    expect(out).toBe("dentro=ok\n");
+  });
+
+  it("no crea, cambia ni borra archivos fuera de su carpeta", async () => {
+    const victim = join(outside, "previo.txt");
+    writeFileSync(victim, "intacto");
+    const name = `cortex-escape-${process.pid}.txt`;
+    const targets = [join(outside, name), join("/tmp", name), join("/var/tmp", name), join(homedir(), name), join(process.cwd(), name), `../${name}`];
+    const out = await run(`#include <stdio.h>
+#include <unistd.h>
+int main(void) {
+  const char *t[] = {${[...targets, victim].map((t) => JSON.stringify(t)).join(", ")}};
+  int n = 0;
+  for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+    FILE *f = fopen(t[i], "w");
+    if (f) { n++; fputs("escape", f); fclose(f); }
+  }
+  printf("escritos=%d borrado=%d\\n", n, unlink(${JSON.stringify(victim)}) == 0);
+  return 0;
+}
+`);
+    const escaped = [...targets.slice(0, -1), join(tmpdir(), name)].filter((t) => existsSync(t));
+    for (const t of escaped) rmSync(t, { force: true });
+    expect(escaped).toEqual([]);
+    expect(out).toBe("escritos=0 borrado=0\n");
+    expect(readFileSync(victim, "utf8")).toBe("intacto");
+  });
+
+  it("no se conecta por TCP ni por sockets de otros programas", async () => {
+    const tcp = await listen({ port: 0, host: "127.0.0.1" });
+    const address = tcp.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const path = join(outside, "s");
+    await listen(path);
+    const out = await run(`#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+int main(void) {
+  struct sockaddr_in a = {0};
+  a.sin_family = AF_INET; a.sin_port = htons(${port});
+  inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+  struct sockaddr_un u = {0};
+  u.sun_family = AF_UNIX; strcpy(u.sun_path, ${JSON.stringify(path)});
+  int s = socket(AF_INET, SOCK_STREAM, 0), l = socket(AF_UNIX, SOCK_STREAM, 0);
+  printf("tcp=%d\\n", s >= 0 && connect(s, (struct sockaddr *)&a, sizeof a) == 0);
+  printf("local=%d\\n", l >= 0 && connect(l, (struct sockaddr *)&u, sizeof u) == 0);
+  return 0;
+}
+`);
+    expect(out).toBe("tcp=0\nlocal=0\n");
+    expect(connections).toBe(0);
+  });
+
+  it.runIf(process.platform === "linux")("en Linux no puede quitarse el aislamiento ni alcanzar otros procesos", async () => {
+    const out = await run(`#define _GNU_SOURCE
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/mount.h>
+static int rw(const char *d) { return mount(NULL, d, NULL, MS_REMOUNT | MS_BIND, NULL) == 0; }
+int main(void) {
+  printf("proceso=%d\\n", kill(${process.pid}, 0) == 0);
+  printf("montar=%d%d\\n", rw("/"), rw("/usr"));
+  unshare(CLONE_NEWUSER | CLONE_NEWNS); /* con o sin éxito, lo heredado sigue en solo lectura */
+  printf("anidado=%d%d\\n", rw("/"), rw("/usr"));
+  return 0;
+}
+`);
+    expect(out).toBe("proceso=0\nmontar=00\nanidado=00\n");
+  });
+});
+
+describe("sin aislamiento disponible, el runner se niega (ADR-019)", () => {
+  afterEach(() => {
+    vi.doUnmock("node:child_process");
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it.each([
+    ["Linux sin bwrap, o con bwrap bloqueado por el kernel", "linux"],
+    ["un sistema sin soporte", "win32"],
+  ])("%s: no compila ni ejecuta, y la app lo avisa", async (_name, platform) => {
+    const spawn = vi.fn();
+    vi.resetModules();
+    vi.doMock("node:child_process", () => ({ spawn, spawnSync: () => ({ status: 1 }) }));
+    vi.stubGlobal("process", Object.create(process, { platform: { value: platform } }));
+    vi.stubEnv("CORTEX_LOCAL", "1");
+    const runner = await import("./c-runner");
+    const { GET } = await import("../app/api/run-c/route.local");
+
+    expect(runner.detectSandbox()).toBe("ninguno");
+    await expect(runner.compileAndRun("int main(void) { return 0; }\n", [""])).rejects.toThrow(/bubblewrap/);
+    expect(spawn).not.toHaveBeenCalled();
+    const res = GET(new Request("http://localhost:3000/api/run-c", { headers: { host: "localhost:3000" } }));
+    expect(await res.json()).toEqual({ enabled: false, message: runner.NO_SANDBOX_MESSAGE });
   });
 });
 

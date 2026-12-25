@@ -4,6 +4,10 @@ Se movió desde `ESTADO.md` el 2026-11-16 (ADR-027), sin cambiar su texto. Lo m�
 
 **Regla desde el 2026-11-16:** una entrada por paso, de **máximo unas 8 líneas**: qué se hizo, evidencia (comandos y conteos) y hallazgos. El detalle largo va al mensaje del commit. Las entradas anteriores se quedan como están.
 
+- 2026-12-24 · **Runner de C aislado en Linux con bubblewrap (revisión de ADR-019).**
+  - *Qué:* `bwrap` reemplaza a `unshare -rn`, que solo cortaba la red. Sin aislamiento, el runner se niega a compilar y a ejecutar, y la app lo avisa. macOS no cambia.
+  - *Evidencia (Ubuntu 24.04, bubblewrap 0.9.0):* la prueba vieja fallaba con `fuera=si`. Las del runner pasan 19/19 como root y como usuario normal; contra `unshare -rn` fallan 3. `pnpm lint` y `typecheck` limpios; `pnpm test` 1523; `pnpm test:content` 313/313 (todas las soluciones de C); `pnpm build`. En la app real, con y sin `bwrap`.
+  - *Sin probar:* macOS y los e2e.
 - 2026-12-24 · **Tablas de verdad: respuesta y marcas fila por fila; PR #1 listo para `main`.**
   - *Qué:* la respuesta esperada dice qué va en cada fila (`(p, q): VV → F · VF → F…`, `describeColumn` en `convention.ts`) y, al ver el resultado, cada fila lleva ✓, o ✗ con el valor correcto. Son los dos únicos detalles que se tomaron de `claude/friendly-euler-eufl3i`, una copia paralela del paso 5.
   - *Evidencia (Linux):* lint y typecheck limpios; 1518 unitarias pasan y 1 falla; `test:content` 313/313; `build:pwa` con 5049 archivos; e2e 36/36, con las 8 del iPad en Chromium porque ahí no hay WebKit. Tabla vista a 1100 y 375 px, sin desborde.
