@@ -27,6 +27,8 @@ export interface InputProps<D> {
   readonly disabled: boolean;
   /** Enviar (Enter en un campo de una línea). */
   readonly onEnter: () => void;
+  /** Ya se ve el resultado: el componente puede marcar qué partes estaban bien (p. ej. filas de una tabla). */
+  readonly revealed?: boolean;
 }
 
 export interface TypeModule<D> {

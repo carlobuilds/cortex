@@ -266,7 +266,7 @@ describe("checkAnswer", () => {
     // p → q en orden canónico (VV, VF, FV, FF): V F V V.
     const e = ex({ tipo: "tabla_verdad", formula: "p → q", respuesta: ["V", "F", "V", "V"] });
     expect(checkAnswer(e, { kind: "truth", values: [true, false, true, true] })).toEqual({ status: "correct" });
-    expect(checkAnswer(e, { kind: "truth", values: [true, true, true, true] })).toEqual({ status: "wrong", expected: "V F V V" });
+    expect(checkAnswer(e, { kind: "truth", values: [true, true, true, true] })).toEqual({ status: "wrong", expected: "(p, q): VV → V · VF → F · FV → V · FF → V" });
     expect(checkAnswer(e, { kind: "truth", values: [true, null, true, true] }).status).toBe("invalid");
     expect(checkAnswer(e, { kind: "truth", values: [true, false] }).status).toBe("invalid");
   });

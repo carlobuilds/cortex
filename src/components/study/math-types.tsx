@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef } from "react";
 import { GraphVisual } from "@/components/visuals/graph-visual";
 import { FunctionStage } from "@/components/visuals/function-visuals";
@@ -166,7 +166,23 @@ function tableOf(ex: CatalogExercise): TruthTable | null {
 const TRUE_KEYS = new Set([TRUTH_STYLE.symbols[0].toLowerCase(), "v", "t", "1"]);
 const FALSE_KEYS = new Set([TRUTH_STYLE.symbols[1].toLowerCase(), "f", "0"]);
 
-function TruthTableInput({ exercise, draft, setDraft, disabled }: InputProps<TruthDraft>) {
+/** Al ver el resultado: si la fila estaba bien y, si no, cuál era el valor correcto. */
+function RowMark({ ok, expected }: { ok: boolean; expected: string }) {
+  return ok ? (
+    <span className="inline-flex min-w-8 items-center text-success">
+      <Check aria-hidden className="size-4" />
+      <span className="sr-only">Bien</span>
+    </span>
+  ) : (
+    <span className="inline-flex min-w-8 items-center gap-0.5 text-danger">
+      <X aria-hidden className="size-4" />
+      <span className="sr-only">Mal, era </span>
+      <span className="font-mono text-sm font-semibold">{expected}</span>
+    </span>
+  );
+}
+
+function TruthTableInput({ exercise, draft, setDraft, disabled, revealed = false }: InputProps<TruthDraft>) {
   const ex = exercise as Extract<CatalogExercise, { tipo: "tabla_verdad" }>;
   const table = useMemo(() => tableOf(ex), [ex]);
   const hint = useId();
@@ -269,6 +285,11 @@ function TruthTableInput({ exercise, draft, setDraft, disabled }: InputProps<Tru
                         );
                       })}
                     </div>
+                    {revealed ? (
+                      <span className="ml-2 inline-flex align-middle">
+                        <RowMark ok={value === (ex.respuesta[row] === "V")} expected={truthSymbol(ex.respuesta[row] === "V")} />
+                      </span>
+                    ) : null}
                   </td>
                 </tr>
               );
